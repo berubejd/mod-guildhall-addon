@@ -83,7 +83,7 @@ dark custom theme as the primary chrome.
 |---|---|---|
 | **M-M3a** | Scaffold, handshake, steward console frame | Done |
 | **M-M3b** | Full console-state render + place/swap/remove confirms | Done |
-| **M-M3c** | Arrange-mode / wisp parity + gossip fallback never dead | In progress |
+| **M-M3c** | Arrange-mode / wisp parity + gossip fallback never dead | Done |
 | **M-M4** | Dynamic optional `group` nesting (roles + anchors) | Scheduled after M-M3c |
 
 Server-side addon bridge lives in `mod-guildhall/src/GuildHouseAddonProtocol.cpp`.
@@ -117,4 +117,6 @@ Locked planning (see management spec §6 M-M4 / authoring spec §5.1):
 - Escape closes console via `UISpecialFrames`; gossip dismiss must use `CloseGossip`/`HideUIPanel`
   (raw `GossipFrame:Hide()` breaks Escape → GameMenu) — v1.0.13+.
 - Console hide / reopen clears confirm + browse nav (v1.0.14+); browse-roles uses byte-budget offsets.
-- Finish M-M3c arrange/exit polish, then **M-M4** grouping.
+- Arrange enter/exit toggles from the main row; badge flips on `action-result` (v1.0.15+).
+- Server pushes `arrange-end` on timeout / last-wisp / gossip exit so the badge cannot stick (v1.0.16+).
+- Next: **M-M4** dynamic optional `group` nesting.

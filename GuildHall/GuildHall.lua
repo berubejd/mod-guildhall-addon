@@ -4,7 +4,7 @@ GuildHall = GuildHall or {}
 GuildHall.ADDON_PREFIX = "GHALL"
 GuildHall.PROTOCOL_VERSION = 1
 GuildHall.capable = false
-GuildHall.LOADED = "1.0.14"
+GuildHall.LOADED = "1.0.16"
 
 local ADDON_PREFIX = "GHALL"
 
@@ -40,6 +40,7 @@ local nav = {
     roles = {},
     rolesLoading = false,
     quote = nil,
+    pendingArrange = nil, -- "enter" | "exit" | nil (awaiting action-result)
 }
 
 function GuildHallState.Reset()
@@ -483,6 +484,7 @@ local function ResetConsoleNav()
     nav.roles = {}
     nav.rolesLoading = false
     nav.quote = nil
+    nav.pendingArrange = nil
     if uiConfirm then
         HideConfirm()
     end
@@ -647,20 +649,38 @@ ShowMain = function()
     arrangeRow:SetPoint("TOPLEFT", 0, y)
     arrangeRow:SetPoint("TOPRIGHT", 0, y)
     y = y - ROW_H
-    BindRow(arrangeRow, {
-        arrange = true,
-        ico = "*",
-        slotText = "Show vacant slots in the hall",
-        actText = vacant > 0 and (vacant .. " empty") or "none",
-        actKind = "count",
-        onClick = function()
-            if GuildHallState.siteId then
-                GuildHallState.arrangeMode = true
-                SetModeBadge(true)
+    if GuildHallState.arrangeMode then
+        BindRow(arrangeRow, {
+            arrange = true,
+            ico = "*",
+            slotText = "Exit arrange mode",
+            actText = "active",
+            actKind = "manage",
+            onClick = function()
+                if nav.pendingArrange then
+                    return
+                end
+                nav.pendingArrange = "exit"
+                GuildHall.SendExitArrange()
+            end,
+        })
+    else
+        BindRow(arrangeRow, {
+            arrange = true,
+            ico = "*",
+            slotText = "Show vacant slots in the hall",
+            actText = vacant > 0 and (vacant .. " empty") or "none",
+            actKind = "count",
+            onClick = function()
+                if not GuildHallState.siteId or nav.pendingArrange then
+                    return
+                end
+                -- Badge/mode flip only after action-result:ok (not optimistic).
+                nav.pendingArrange = "enter"
                 GuildHall.SendEnterArrange(GuildHallState.siteId)
-            end
-        end,
-    })
+            end,
+        })
+    end
     arrangeRow:Show()
     rowIndex = rowIndex + 1
 
@@ -1230,9 +1250,37 @@ local function InitConsoleUI()
         ShowConfirm()
     end
 
+    local function ClearArrangeModeUi()
+        nav.pendingArrange = nil
+        GuildHallState.arrangeMode = false
+        SetModeBadge(false)
+        if nav.screen == "main" and uiFrame and uiFrame:IsShown() then
+            ShowMain()
+        end
+    end
+
+    function GuildHallUI.OnArrangeEnded()
+        -- Server ended arrange (timeout, last wisp placed, gossip exit, etc.).
+        ClearArrangeModeUi()
+    end
+
     function GuildHallUI.OnActionResult(payload)
         if payload:match("^ok") then
-            -- place/swap/remove confirms land here; arrange enter/exit must not yank browse.
+            if nav.pendingArrange == "enter" then
+                nav.pendingArrange = nil
+                GuildHallState.arrangeMode = true
+                SetModeBadge(true)
+                if nav.screen == "main" and uiFrame and uiFrame:IsShown() then
+                    ShowMain()
+                end
+                return
+            end
+            if nav.pendingArrange == "exit" then
+                ClearArrangeModeUi()
+                return
+            end
+
+            -- place/swap/remove confirms land here; other oks must not yank browse.
             if nav.screen == "confirm" then
                 ShowMain()
             elseif nav.screen == "main" and uiFrame and uiFrame:IsShown() then
@@ -1243,10 +1291,19 @@ local function InitConsoleUI()
 
         -- Browse failures must not leave auto-paging stuck waiting for nav-roles.
         nav.rolesLoading = false
+        local arrangePending = nav.pendingArrange
+        if arrangePending == "enter" then
+            GuildHallState.arrangeMode = false
+            SetModeBadge(false)
+        end
+        nav.pendingArrange = nil
 
         local err = payload:match("^error:(.*)$") or payload
         if DEFAULT_CHAT_FRAME then
             DEFAULT_CHAT_FRAME:AddMessage("Guild Hall: " .. err, 1.0, 0.3, 0.3)
+        end
+        if arrangePending and nav.screen == "main" and uiFrame and uiFrame:IsShown() then
+            ShowMain()
         end
     end
 
@@ -1314,11 +1371,8 @@ function GuildHall.SendEnterArrange(siteId)
 end
 
 function GuildHall.SendExitArrange()
-    GuildHallState.arrangeMode = false
+    -- arrangeMode / badge clear on action-result:ok (see OnActionResult).
     GuildHall.Send("exit-arrange")
-    if GuildHallUI.Refresh and uiFrame and uiFrame:IsShown() then
-        GuildHallUI.Refresh()
-    end
 end
 
 function GuildHall.SendIntent(kind, payload)
@@ -1391,6 +1445,15 @@ local function HandleServerMessage(msg)
         elseif DEFAULT_CHAT_FRAME and rest and rest:match("^error:") then
             DEFAULT_CHAT_FRAME:AddMessage("Guild Hall: " .. rest, 1.0, 0.3, 0.3)
         end
+        return
+    end
+    if cmd == "arrange-end" then
+        if GuildHallUI.OnArrangeEnded then
+            GuildHallUI.OnArrangeEnded()
+        else
+            GuildHallState.arrangeMode = false
+        end
+        return
     end
 end
 
@@ -1461,5 +1524,5 @@ SlashCmdList["GuildHallDEBUG"] = function()
 end
 
 if DEFAULT_CHAT_FRAME then
-    DEFAULT_CHAT_FRAME:AddMessage("|cffFFD100Guild Hall|r v1.0.14 loaded.", 1.0, 1.0, 1.0)
+    DEFAULT_CHAT_FRAME:AddMessage("|cffFFD100Guild Hall|r v1.0.16 loaded.", 1.0, 1.0, 1.0)
 end
