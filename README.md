@@ -23,8 +23,9 @@ gossip fallback in the module applies.
 
 ## Status
 
-Single-file bootstrap v1.0.19 — the entire addon is **`GuildHall/GuildHall.lua`** only
+**M-M3a–c + M-M4 done** (v1.0.19). Single-file addon — **`GuildHall/GuildHall.lua`** only
 (listed alone in `GuildHall.toc`). Some clients ignore subfolder paths in the `.toc`.
+
 On login you should see **"Guild Hall v1.0.19 loaded."** Use `/ghdebug` (reports
-`ready=true` when the frame was built). Place / swap / remove confirms are in-frame
-(M-M3b).
+`ready=true` when the frame was built). Place / swap / remove confirms are in-frame;
+optional `group` nesting matches the server gossip fallback (flat sites unchanged).
