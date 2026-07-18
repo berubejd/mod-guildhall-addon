@@ -84,7 +84,7 @@ dark custom theme as the primary chrome.
 | **M-M3a** | Scaffold, handshake, steward console frame | Done |
 | **M-M3b** | Full console-state render + place/swap/remove confirms | Done |
 | **M-M3c** | Arrange-mode / wisp parity + gossip fallback never dead | Done |
-| **M-M4** | Dynamic optional `group` nesting (roles + anchors) | Scheduled after M-M3c |
+| **M-M4** | Dynamic optional `group` nesting (roles + anchors) | Done |
 
 Server-side addon bridge lives in `mod-guildhall/src/GuildHouseAddonProtocol.cpp`.
 
@@ -119,4 +119,7 @@ Locked planning (see management spec §6 M-M4 / authoring spec §5.1):
 - Console hide / reopen clears confirm + browse nav (v1.0.14+); browse-roles uses byte-budget offsets.
 - Arrange enter/exit toggles from the main row; badge flips on `action-result` (v1.0.15+).
 - Server pushes `arrange-end` on timeout / last-wisp / gossip exit so the badge cannot stick (v1.0.16+).
-- Next: **M-M4** dynamic optional `group` nesting.
+- M-M4: optional authored `group` on roles/anchors; dynamic group step in console + gossip (v1.0.17+).
+- nav-roles echoes groupFilter; client drops superseded in-flight pages (v1.0.18+).
+- Clear roleGroup when returning to role-groups so confirm cancel cannot misroute (v1.0.19+).
+- Quote abandons in-flight browse; roleGroup set only when ShowRoles runs.

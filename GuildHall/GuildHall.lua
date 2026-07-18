@@ -4,7 +4,7 @@ GuildHall = GuildHall or {}
 GuildHall.ADDON_PREFIX = "GHALL"
 GuildHall.PROTOCOL_VERSION = 1
 GuildHall.capable = false
-GuildHall.LOADED = "1.0.16"
+GuildHall.LOADED = "1.0.19"
 
 local ADDON_PREFIX = "GHALL"
 
@@ -29,7 +29,7 @@ GuildHallState = GuildHallState or {
 GuildHallUI = GuildHallUI or {}
 
 local nav = {
-    screen = "main", -- main | manage | categories | roles | confirm
+    screen = "main", -- main | manage | categories | role-groups | roles | anchor-group | confirm
     mode = nil,      -- place | swap | remove
     anchorKey = nil,
     locationLabel = nil,
@@ -38,6 +38,11 @@ local nav = {
     more = false,
     categories = {},
     roles = {},
+    roleGroups = {},
+    ungroupedRoles = {},
+    roleGroup = nil, -- selected role group label, or "_" while loading ungrouped siblings
+    expectedRoleGroup = nil,
+    anchorGroup = nil,
     rolesLoading = false,
     quote = nil,
     pendingArrange = nil, -- "enter" | "exit" | nil (awaiting action-result)
@@ -65,12 +70,19 @@ function GuildHallState.ApplyPayload(payload)
     GuildHallState.anchors = {}
     if anchorPayload and anchorPayload ~= "" then
         for row in string.gmatch(anchorPayload, "[^;]+") do
-            local key, label, roleName = row:match("^([^|]*)|([^|]*)|?(.*)$")
-            if key then
+            local parts = {}
+            for part in string.gmatch(row .. "|", "([^|]*)|") do
+                table.insert(parts, part)
+            end
+            local key = parts[1]
+            if key and key ~= "" then
+                local roleName = parts[3]
+                local group = parts[4]
                 table.insert(GuildHallState.anchors, {
                     key = key,
-                    label = label,
-                    roleName = roleName ~= "" and roleName or nil,
+                    label = parts[2] or key,
+                    roleName = (roleName and roleName ~= "") and roleName or nil,
+                    group = (group and group ~= "") and group or nil,
                 })
             end
         end
@@ -482,6 +494,11 @@ local function ResetConsoleNav()
     nav.more = false
     nav.categories = {}
     nav.roles = {}
+    nav.roleGroups = {}
+    nav.ungroupedRoles = {}
+    nav.roleGroup = nil
+    nav.expectedRoleGroup = nil
+    nav.anchorGroup = nil
     nav.rolesLoading = false
     nav.quote = nil
     nav.pendingArrange = nil
@@ -617,12 +634,31 @@ local function ShowConfirmPanel(q)
     FitFrameHeight(0, confirmH)
 end
 
-local ShowMain, ShowManage, ShowCategories, ShowRoles, ShowConfirm, GoBack
+local ShowMain, ShowManage, ShowCategories, ShowRoles, ShowRoleGroups, ShowAnchorGroup, ShowConfirm, GoBack
 local RequestRolePage
 
-RequestRolePage = function(offset)
-    GuildHall.Send(string.format("browse-roles:%s:%s:%d:%d:%s",
-        nav.mode, nav.anchorKey, nav.categoryBit, offset, tostring(GuildHallState.siteId)))
+RequestRolePage = function(offset, groupFilter)
+    local msg = string.format("browse-roles:%s:%s:%d:%d:%s",
+        nav.mode, nav.anchorKey, nav.categoryBit, offset, tostring(GuildHallState.siteId))
+    if groupFilter and groupFilter ~= "" then
+        msg = msg .. ":" .. groupFilter
+        nav.expectedRoleGroup = groupFilter
+    else
+        nav.expectedRoleGroup = nil
+    end
+    GuildHall.Send(msg)
+end
+
+local function CollectAnchorGroups()
+    local groups = {}
+    local seen = {}
+    for _, anchor in ipairs(GuildHallState.anchors) do
+        if anchor.group and anchor.group ~= "" and not seen[anchor.group] then
+            seen[anchor.group] = true
+            table.insert(groups, anchor.group)
+        end
+    end
+    return groups
 end
 
 ShowMain = function()
@@ -630,6 +666,7 @@ ShowMain = function()
     nav.screen = "main"
     nav.mode = nil
     nav.anchorKey = nil
+    nav.anchorGroup = nil
     nav.quote = nil
     HideConfirm()
     ShowBack(false)
@@ -684,13 +721,12 @@ ShowMain = function()
     arrangeRow:Show()
     rowIndex = rowIndex + 1
 
-    for _, anchor in ipairs(GuildHallState.anchors) do
+    local function BindAnchorRow(anchor)
         local row = EnsureRow(rowIndex)
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", 0, y)
         row:SetPoint("TOPRIGHT", 0, y)
         y = y - ROW_H
-
         local occupied = anchor.roleName ~= nil
         local key = anchor.key
         BindRow(row, {
@@ -713,6 +749,88 @@ ShowMain = function()
         })
         row:Show()
         rowIndex = rowIndex + 1
+    end
+
+    local anchorGroups = CollectAnchorGroups()
+    if #anchorGroups > 0 then
+        for _, groupName in ipairs(anchorGroups) do
+            local row = EnsureRow(rowIndex)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, y)
+            row:SetPoint("TOPRIGHT", 0, y)
+            y = y - ROW_H
+            local name = groupName
+            BindRow(row, {
+                ico = "=",
+                slotText = name,
+                actText = "open",
+                actKind = "place",
+                onClick = function()
+                    ShowAnchorGroup(name)
+                end,
+            })
+            row:Show()
+            rowIndex = rowIndex + 1
+        end
+        for _, anchor in ipairs(GuildHallState.anchors) do
+            if not anchor.group then
+                BindAnchorRow(anchor)
+            end
+        end
+    else
+        for _, anchor in ipairs(GuildHallState.anchors) do
+            BindAnchorRow(anchor)
+        end
+    end
+
+    ClearRowsFrom(rowIndex)
+    FitFrameHeight(rowIndex - 1)
+end
+
+ShowAnchorGroup = function(groupName)
+    nav.rolesLoading = false
+    nav.screen = "anchor-group"
+    nav.anchorGroup = groupName
+    nav.mode = nil
+    nav.anchorKey = nil
+    nav.quote = nil
+    HideConfirm()
+    ShowBack(true)
+    SetFlavor(groupName)
+    LayoutCapacityTiles()
+
+    local y = 0
+    local rowIndex = 1
+    for _, anchor in ipairs(GuildHallState.anchors) do
+        if anchor.group == groupName then
+            local row = EnsureRow(rowIndex)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, y)
+            row:SetPoint("TOPRIGHT", 0, y)
+            y = y - ROW_H
+            local occupied = anchor.roleName ~= nil
+            local key = anchor.key
+            BindRow(row, {
+                empty = not occupied,
+                ico = occupied and "=" or "o",
+                slotText = anchor.label,
+                occText = occupied and ("\194\183 " .. anchor.roleName) or "\194\183 empty",
+                actText = occupied and "manage" or "place",
+                actKind = occupied and "manage" or "place",
+                onClick = function()
+                    if occupied then
+                        ShowManage(key)
+                    elseif GuildHallState.siteId then
+                        nav.mode = "place"
+                        nav.anchorKey = key
+                        nav.locationLabel = anchor.label
+                        GuildHall.Send("browse:place:" .. key .. ":" .. tostring(GuildHallState.siteId))
+                    end
+                end,
+            })
+            row:Show()
+            rowIndex = rowIndex + 1
+        end
     end
 
     ClearRowsFrom(rowIndex)
@@ -807,11 +925,95 @@ ShowCategories = function()
                 nav.categoryBit = bit
                 nav.page = 0
                 nav.roles = {}
+                nav.roleGroups = {}
+                nav.ungroupedRoles = {}
+                nav.roleGroup = nil
                 nav.rolesLoading = true
                 RequestRolePage(0)
             end,
         })
         row:Show()
+        rowIndex = rowIndex + 1
+    end
+
+    ClearRowsFrom(rowIndex)
+    FitFrameHeight(rowIndex - 1)
+end
+
+local function BindRoleRow(role, rowIndex, y)
+    local row = EnsureRow(rowIndex)
+    row:ClearAllPoints()
+    row:SetPoint("TOPLEFT", 0, y)
+    row:SetPoint("TOPRIGHT", 0, y)
+
+    local disabled = role.flag == "broke" or role.flag == "prereq"
+    local actText = role.costLabel
+    if role.flag == "broke" then
+        actText = "insufficient funds"
+    end
+
+    local roleId = role.id
+    BindRow(row, {
+        disabled = disabled,
+        empty = disabled,
+        ico = disabled and "o" or "=",
+        slotText = role.name,
+        actText = actText,
+        actKind = disabled and "disabled" or "place",
+        onClick = function()
+            -- Abandon any in-flight browse so late nav-roles cannot yank confirm.
+            nav.rolesLoading = false
+            nav.expectedRoleGroup = nil
+            if nav.screen == "role-groups" then
+                nav.roleGroup = nil
+            end
+            GuildHall.Send(string.format("quote:%s:%s:%d:%s",
+                nav.mode, nav.anchorKey, roleId, tostring(GuildHallState.siteId)))
+        end,
+    })
+    row:Show()
+    return y - ROW_H
+end
+
+ShowRoleGroups = function()
+    nav.screen = "role-groups"
+    -- Leaving a named group (or ungrouped load) must not leave roleGroup set;
+    -- confirm cancel uses it to choose ShowRoles vs ShowRoleGroups.
+    nav.roleGroup = nil
+    HideConfirm()
+    ShowBack(true)
+    local verb = nav.mode == "swap" and "Replace at " or "Place at "
+    SetFlavor(verb .. (nav.locationLabel or "slot"))
+    LayoutCapacityTiles()
+
+    local y = 0
+    local rowIndex = 1
+    for _, groupName in ipairs(nav.roleGroups) do
+        local row = EnsureRow(rowIndex)
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", 0, y)
+        row:SetPoint("TOPRIGHT", 0, y)
+        y = y - ROW_H
+        local name = groupName
+        BindRow(row, {
+            ico = "=",
+            slotText = name,
+            actText = "choose",
+            actKind = "place",
+            onClick = function()
+                -- roleGroup is set only when nav-roles lands and ShowRoles runs,
+                -- so an intervening ungrouped quote cannot misroute confirm cancel.
+                nav.page = 0
+                nav.roles = {}
+                nav.rolesLoading = true
+                RequestRolePage(0, name)
+            end,
+        })
+        row:Show()
+        rowIndex = rowIndex + 1
+    end
+    for _, role in ipairs(nav.ungroupedRoles) do
+        y = BindRoleRow(role, rowIndex, y)
         rowIndex = rowIndex + 1
     end
 
@@ -830,32 +1032,7 @@ ShowRoles = function()
     local y = 0
     local rowIndex = 1
     for _, role in ipairs(nav.roles) do
-        local row = EnsureRow(rowIndex)
-        row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", 0, y)
-        row:SetPoint("TOPRIGHT", 0, y)
-        y = y - ROW_H
-
-        local disabled = role.flag == "broke" or role.flag == "prereq"
-        local actText = role.costLabel
-        if role.flag == "broke" then
-            actText = "insufficient funds"
-        end
-
-        local roleId = role.id
-        BindRow(row, {
-            disabled = disabled,
-            empty = disabled,
-            ico = disabled and "o" or "=",
-            slotText = role.name,
-            actText = actText,
-            actKind = disabled and "disabled" or "place",
-            onClick = function()
-                GuildHall.Send(string.format("quote:%s:%s:%d:%s",
-                    nav.mode, nav.anchorKey, roleId, tostring(GuildHallState.siteId)))
-            end,
-        })
-        row:Show()
+        y = BindRoleRow(role, rowIndex, y)
         rowIndex = rowIndex + 1
     end
 
@@ -879,24 +1056,51 @@ GoBack = function()
     if nav.screen == "confirm" then
         if nav.mode == "remove" then
             ShowManage(nav.anchorKey)
+        elseif nav.roleGroup and nav.roleGroup ~= "_" then
+            ShowRoles()
+        elseif #nav.roleGroups > 0 then
+            ShowRoleGroups()
         else
             ShowRoles()
         end
         return
     end
     if nav.screen == "roles" then
+        nav.rolesLoading = false
+        nav.expectedRoleGroup = nil
+        if #nav.roleGroups > 0 then
+            nav.roleGroup = nil
+            ShowRoleGroups()
+        else
+            ShowCategories()
+        end
+        return
+    end
+    if nav.screen == "role-groups" then
+        nav.rolesLoading = false
         ShowCategories()
         return
     end
     if nav.screen == "categories" then
         if nav.mode == "swap" then
             ShowManage(nav.anchorKey)
+        elseif nav.anchorGroup then
+            ShowAnchorGroup(nav.anchorGroup)
         else
             ShowMain()
         end
         return
     end
     if nav.screen == "manage" then
+        if nav.anchorGroup then
+            ShowAnchorGroup(nav.anchorGroup)
+        else
+            ShowMain()
+        end
+        return
+    end
+    if nav.screen == "anchor-group" then
+        nav.anchorGroup = nil
         ShowMain()
     end
 end
@@ -1140,27 +1344,74 @@ local function InitConsoleUI()
         ShowCategories()
     end
 
+    function GuildHallUI.OnNavRoleGroups(payload)
+        -- mode~anchor~cat~GroupA;GroupB;...
+        -- Ignore after Back / category abandon (rolesLoading cleared).
+        if not nav.rolesLoading then
+            return
+        end
+
+        local mode, anchor, cat, groupPayload =
+            payload:match("^([^~]*)~([^~]*)~([^~]*)~?(.*)$")
+        local catBit = tonumber(cat)
+        if mode ~= nav.mode or anchor ~= nav.anchorKey or catBit ~= nav.categoryBit then
+            return
+        end
+
+        nav.roleGroups = {}
+        nav.ungroupedRoles = {}
+        nav.roleGroup = nil
+        if groupPayload and groupPayload ~= "" then
+            for name in string.gmatch(groupPayload, "[^;]+") do
+                if name ~= "" then
+                    table.insert(nav.roleGroups, name)
+                end
+            end
+        end
+
+        ShowRoleGroups()
+        -- Flat sibling ungrouped roles for this category.
+        if nav.rolesLoading then
+            RequestRolePage(0, "_")
+        end
+    end
+
     function GuildHallUI.OnNavRoles(payload)
-        -- mode~anchor~cat~offset~more~id|name|cost|flag;...
+        -- mode~anchor~cat~offset~more~groupFilter~id|name|cost|flag;...
         -- Drop stale pages from an abandoned / superseded browse-roles fetch.
         if not nav.rolesLoading then
             return
         end
 
-        local mode, anchor, cat, offset, more, rolePayload =
-            payload:match("^([^~]*)~([^~]*)~([^~]*)~([^~]*)~([^~]*)~?(.*)$")
+        local mode, anchor, cat, offset, more, groupFilter, rolePayload =
+            payload:match("^([^~]*)~([^~]*)~([^~]*)~([^~]*)~([^~]*)~([^~]*)~?(.*)$")
         local catBit = tonumber(cat)
         local startOffset = tonumber(offset) or 0
         if mode ~= nav.mode or anchor ~= nav.anchorKey or catBit ~= nav.categoryBit then
             return
         end
 
+        -- Match echoed filter to the in-flight request (drops late "_" after a group pick).
+        local expected = nav.expectedRoleGroup or ""
+        local received = groupFilter or ""
+        if expected ~= received then
+            return
+        end
+
+        local loadingUngrouped = received == "_"
+        local targetList = loadingUngrouped and nav.ungroupedRoles or nav.roles
+
         nav.page = startOffset
         nav.more = more == "1"
 
-        -- Offset 0 starts a fresh list; later chunks append for one scrollable catalog.
         if startOffset == 0 then
-            nav.roles = {}
+            if loadingUngrouped then
+                nav.ungroupedRoles = {}
+                targetList = nav.ungroupedRoles
+            else
+                nav.roles = {}
+                targetList = nav.roles
+            end
         end
 
         local added = 0
@@ -1168,7 +1419,7 @@ local function InitConsoleUI()
             for part in string.gmatch(rolePayload, "[^;]+") do
                 local id, name, cost, flag = part:match("^([^|]*)|([^|]*)|([^|]*)|?(.*)$")
                 if id then
-                    table.insert(nav.roles, {
+                    table.insert(targetList, {
                         id = tonumber(id),
                         name = name,
                         costLabel = cost,
@@ -1180,15 +1431,24 @@ local function InitConsoleUI()
         end
 
         if nav.more and nav.rolesLoading then
-            -- Next request continues at the first role index not yet received.
-            RequestRolePage(startOffset + added)
+            RequestRolePage(startOffset + added, received ~= "" and received or nil)
             return
         end
 
         nav.rolesLoading = false
         nav.more = false
         nav.page = 0
-        ShowRoles()
+        if loadingUngrouped then
+            -- Only refresh the group picker if the officer is still on it.
+            if nav.screen == "role-groups" then
+                ShowRoleGroups()
+            end
+        elseif nav.screen == "categories" or nav.screen == "role-groups" or nav.screen == "roles" then
+            -- categories: flat category with no group step
+            -- role-groups / roles: named group fetch completed
+            nav.roleGroup = received ~= "" and received or nil
+            ShowRoles()
+        end
     end
 
     function GuildHallUI.OnQuote(payload)
@@ -1427,6 +1687,12 @@ local function HandleServerMessage(msg)
         end
         return
     end
+    if cmd == "nav-role-groups" then
+        if GuildHallUI.OnNavRoleGroups then
+            GuildHallUI.OnNavRoleGroups(rest)
+        end
+        return
+    end
     if cmd == "nav-roles" then
         if GuildHallUI.OnNavRoles then
             GuildHallUI.OnNavRoles(rest)
@@ -1524,5 +1790,5 @@ SlashCmdList["GuildHallDEBUG"] = function()
 end
 
 if DEFAULT_CHAT_FRAME then
-    DEFAULT_CHAT_FRAME:AddMessage("|cffFFD100Guild Hall|r v1.0.16 loaded.", 1.0, 1.0, 1.0)
+    DEFAULT_CHAT_FRAME:AddMessage("|cffFFD100Guild Hall|r v1.0.19 loaded.", 1.0, 1.0, 1.0)
 end
