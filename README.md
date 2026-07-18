@@ -23,7 +23,8 @@ gossip fallback in the module applies.
 
 ## Status
 
-Single-file bootstrap v1.0.7 — the entire addon is **`GuildHall/GuildHall.lua`** only
+Single-file bootstrap v1.0.14 — the entire addon is **`GuildHall/GuildHall.lua`** only
 (listed alone in `GuildHall.toc`). Some clients ignore subfolder paths in the `.toc`.
-On login you should see **"Guild Hall v1.0.7 loaded."** Use `/ghdebug` (reports
-`ready=true` when the frame was built).
+On login you should see **"Guild Hall v1.0.14 loaded."** Use `/ghdebug` (reports
+`ready=true` when the frame was built). Place / swap / remove confirms are in-frame
+(M-M3b).

@@ -50,14 +50,21 @@ Install: copy `GuildHall/` → `World of Warcraft/Interface/AddOns/GuildHall/`
 | S→C | `open-console:{siteId}` | Butler opened console |
 | C→S | `request-state:{siteId}` | Fetch full console state |
 | S→C | `console-state:{payload}` | Anchors/capacity (may chunk later) |
-| C→S | `place:{anchor}:{roleId}` | Intent |
-| C→S | `swap:{anchor}:{roleId}` | Intent |
-| C→S | `remove:{anchor}` | Intent |
-| S→C | `action-result:{ok\|error,...}` | Mutation result |
+| C→S | `browse:{place\|swap}:{anchor}:{siteId}` | Category list for anchor |
+| S→C | `nav-categories:{mode}~{anchor}~{label}~{bit:name;…}` | Categories |
+| C→S | `browse-roles:{mode}:{anchor}:{cat}:{page}:{siteId}` | Role page |
+| S→C | `nav-roles:{mode}~{anchor}~{cat}~{page}~{more}~{id\|name\|cost\|flag;…}` | Roles (`ok`/`broke`/`prereq`) |
+| C→S | `quote:{place\|swap}:{anchor}:{roleId}:{siteId}` | Confirm payload |
+| C→S | `quote:remove:{anchor}:{siteId}` | Remove confirm payload |
+| S→C | `quote:{mode}~{anchor}~{roleId}~{title}~{banner}~{lines}~{charge}~{can}` | Confirm UI (`banner`: `n`/`w`/`g`/`b`) |
+| C→S | `place:{anchor}:{roleId}:{siteId}` | Place intent |
+| C→S | `swap:{anchor}:{roleId}:{siteId}` | Swap intent |
+| C→S | `remove:{anchor}:{siteId}` | Remove intent |
+| S→C | `action-result:{ok\|error,…}` | Mutation result |
 
 Addon messages use prefix **`GHALL`**, sent WHISPER to self (server receives as
-`LANG_ADDON` chat). Max ~255 bytes per message — large state uses
-request/response + chunking (see spec §7.2.5).
+`LANG_ADDON` chat). Max ~255 bytes per message — role lists are paged
+(`ADDON_ROLE_PAGE_SIZE = 8`). Large `console-state` chunking is still deferred.
 
 ---
 
@@ -75,10 +82,21 @@ dark custom theme as the primary chrome.
 | ID | Scope | Status |
 |---|---|---|
 | **M-M3a** | Scaffold, handshake, steward console frame | Done |
-| **M-M3b** | Full console-state render + place/swap/remove confirms | Pending |
-| **M-M3c** | Arrange mode row + parity with gossip flows | Pending |
+| **M-M3b** | Full console-state render + place/swap/remove confirms | Done |
+| **M-M3c** | Arrange-mode / wisp parity + gossip fallback never dead | In progress |
+| **M-M4** | Dynamic optional `group` nesting (roles + anchors) | Scheduled after M-M3c |
 
 Server-side addon bridge lives in `mod-guildhall/src/GuildHouseAddonProtocol.cpp`.
+
+### M-M4 notes (do not implement until after M-M3c)
+
+Locked planning (see management spec §6 M-M4 / authoring spec §5.1):
+
+- Optional authored `group` on **roles** and **anchors**; absence ⇒ flat list (dynamic).
+- Trainer role groups use longer labels: Class trainers / Profession trainers / Secondary skills.
+- Anchor groups = site areas for large halls; vendors stay flat until grouped in YAML.
+- Entitlements stay on category bits; `group` is picker UX only.
+- Same nesting in addon and gossip fallback.
 
 ---
 
@@ -86,7 +104,7 @@ Server-side addon bridge lives in `mod-guildhall/src/GuildHouseAddonProtocol.cpp
 
 - No client-side price or capacity math — display server strings/numbers only.
 - Keep Lua 5.1 / WoW 3.3.5 API compatibility (no `:` method sugar required).
-- Version `GuildHall.PROTOCOL_VERSION` must match C++ `GuildHouse::ADDON_PROTOCOL_VERSION`.
+- Version `GuildHall.PROTOCOL_VERSION` must match C++ `GuildHouseAddon::PROTOCOL_VERSION`.
 - Keep the addon single-file (`GuildHall.lua`) unless the target client proves multi-file loads.
 
 ---
@@ -94,5 +112,9 @@ Server-side addon bridge lives in `mod-guildhall/src/GuildHouseAddonProtocol.cpp
 ## Current state (update as work lands)
 
 - Handshake + steward console frame wired (M-M3a).
-- Server sends gossip fallback when addon not capable.
-- Confirm dialogs and full intent round-trip: **not yet complete** (M-M3b).
+- Place / swap / remove browse + in-frame confirms wired (M-M3b).
+- Butler/wisp: addon path + gossip fallback when capable (stale-capability safe).
+- Escape closes console via `UISpecialFrames`; gossip dismiss must use `CloseGossip`/`HideUIPanel`
+  (raw `GossipFrame:Hide()` breaks Escape → GameMenu) — v1.0.13+.
+- Console hide / reopen clears confirm + browse nav (v1.0.14+); browse-roles uses byte-budget offsets.
+- Finish M-M3c arrange/exit polish, then **M-M4** grouping.

@@ -2,7 +2,7 @@
 ## Title: Guild Hall
 ## Notes: Steward console for mod-guildhall hall management
 ## Author: mod-guildhall
-## Version: 1.0.7
+## Version: 1.0.14
 ## SavedVariables: GuildHallDB
 
 GuildHall.lua
