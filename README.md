@@ -2,18 +2,18 @@
 
 WoW 3.3.5 client addon — guild hall **steward console** for [mod-guildhall](../mod-guildhall).
 
-## Install (dev)
+## Install
 
-Copy the `GuildHall/` folder into your client's add-ons directory:
+Copy the entire `GuildHall/` folder into the client's add-ons directory:
 
 ```
 Interface/AddOns/GuildHall/
 ```
 
-Log in on a character with the addon enabled. On login it sends a protocol
-handshake to the server (`GHALL` prefix). Officers who interact with the hall
-butler get the console when the server recognizes the addon; otherwise the
-gossip fallback in the module applies.
+No patch file, MPQ, or launcher packaging — AzerothCore does not ship a patcher for this.
+Enable **Guild Hall** on the character addons list, then log in. On login it sends a protocol
+handshake (`GHALL` prefix). Officers who interact with the hall butler get the console when the
+server recognizes the addon; otherwise the gossip fallback in the module applies.
 
 ## Docs
 

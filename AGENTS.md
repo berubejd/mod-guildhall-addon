@@ -37,7 +37,8 @@ mod-guildhall-addon/
 Keep the addon single-file until we have proof a multi-file layout works in the
 target install path.
 
-Install: copy `GuildHall/` → `World of Warcraft/Interface/AddOns/GuildHall/`
+Install: copy the entire `GuildHall/` directory →
+`World of Warcraft/Interface/AddOns/GuildHall/`. No patch/MPQ packaging.
 
 ---
 
