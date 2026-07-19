@@ -1,6 +1,6 @@
 # mod-guildhall-addon
 
-WoW 3.3.5 client addon — guild hall **steward console** for [mod-guildhall](../mod-guildhall).
+WoW 3.3.5 client addon — guild hall **steward console** for [mod-guildhall](https://github.com/berubejd/mod-guildhall).
 
 ## Install
 

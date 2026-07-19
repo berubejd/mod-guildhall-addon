@@ -1519,6 +1519,18 @@ local function InitConsoleUI()
         end
     end
 
+    function GuildHallUI.CloseConsole()
+        -- Ownership teardown: hide without refreshing main (ClearArrangeModeUi would ShowMain).
+        nav.pendingArrange = nil
+        GuildHallState.Reset()
+        SetModeBadge(false)
+        if uiFrame and uiFrame:IsShown() then
+            uiFrame:Hide()
+        else
+            ResetConsoleNav()
+        end
+    end
+
     function GuildHallUI.OnArrangeEnded()
         -- Server ended arrange (timeout, last wisp placed, gossip exit, etc.).
         ClearArrangeModeUi()
@@ -1717,6 +1729,16 @@ local function HandleServerMessage(msg)
         if GuildHallUI.OnArrangeEnded then
             GuildHallUI.OnArrangeEnded()
         else
+            GuildHallState.arrangeMode = false
+        end
+        return
+    end
+    if cmd == "close-console" then
+        if GuildHallUI.CloseConsole then
+            GuildHallUI.CloseConsole()
+        elseif uiFrame then
+            uiFrame:Hide()
+            GuildHallState.Reset()
             GuildHallState.arrangeMode = false
         end
         return

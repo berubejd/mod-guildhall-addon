@@ -64,6 +64,7 @@ Install: copy the entire `GuildHall/` directory →
 | C→S | `remove:{anchor}:{siteId}` | Remove intent |
 | S→C | `action-result:{ok\|error,…}` | Mutation result |
 | S→C | `arrange-end` | Server ended arrange (timeout / last wisp / gossip exit) |
+| S→C | `close-console` | Force-hide steward UI (e.g. property sold) |
 
 Addon messages use prefix **`GHALL`**, sent WHISPER to self (server receives as
 `LANG_ADDON` chat). Max ~255 bytes per message — role lists are paged by byte
